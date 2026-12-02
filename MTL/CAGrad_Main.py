@@ -9,7 +9,13 @@ from CAGrad_Trainer import Trainer
 import random
 import sys
 
-os.environ['HF_HOME'] = "/FoundCheckpoints/TIMM"
+# Folders are taken from two environment variables:
+#   FMMIC_CKPT   pre-trained weights: TIMM/ (cache of the timm hub), RETFound/RETFound_cfp_weights.pth, RetiZero/RetiZero.pth,
+#                DINOv3/dinov3 (clone of the DINOv3 repository) and DINOv3/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth
+#   FMMIC_UKBB   pre-processed fundus images as tensors: <size>/train, <size>/vali, <size>/test with size 224 and 518
+CKPT_ROOT = os.environ.get('FMMIC_CKPT', './FoundCheckpoints')
+UKBB_ROOT = os.environ.get('FMMIC_UKBB', './UKBBRetinal/tensor_data_v1')
+os.environ.setdefault('HF_HOME', os.path.join(CKPT_ROOT, 'TIMM'))
 import datetime
 
 
@@ -93,14 +99,14 @@ def training_validation(configs):
         model = MT_Net(configs)
 
         ## dataloader
-        train_file = '/UKBBRetinal/tensor_data_v1/224/train'
-        vali_file = '/UKBBRetinal/tensor_data_v1/224/vali'
-        test_file = '/UKBBRetinal/tensor_data_v1/224/test'
+        train_file = os.path.join(UKBB_ROOT, '224', 'train')
+        vali_file = os.path.join(UKBB_ROOT, '224', 'vali')
+        test_file = os.path.join(UKBB_ROOT, '224', 'test')
         if 'dino2' in configs.backbone:
             configs.img_resize = 518
-            train_file = '/UKBBRetinal/tensor_data_v1/518/train'
-            vali_file = '/UKBBRetinal/tensor_data_v1/518/vali'
-            test_file = '/UKBBRetinal/tensor_data_v1/518/test'
+            train_file = os.path.join(UKBB_ROOT, '518', 'train')
+            vali_file = os.path.join(UKBB_ROOT, '518', 'vali')
+            test_file = os.path.join(UKBB_ROOT, '518', 'test')
 
 
         train_dataset = UKBBRetinal_Labels(data_file=train_file, task_id_list=configs.task_id_list, seed=sample_random_seed)
@@ -112,9 +118,9 @@ def training_validation(configs):
 
         train_loaders = torch.utils.data.DataLoader(dataset=train_dataset, batch_size=configs.BatchSize,
                                                     shuffle=True, sampler=None,
-                                                    num_workers=0, drop_last=True)
-        val_loaders = torch.utils.data.DataLoader(dataset=val_dataset, batch_size=64, num_workers=0)
-        test_loaders = torch.utils.data.DataLoader(dataset=test_dataset, batch_size=64, num_workers=0)
+                                                    num_workers=int(os.environ.get('UKBB_WORKERS', max(1, min(8, len(os.sched_getaffinity(0)) - 1)))), drop_last=True)
+        val_loaders = torch.utils.data.DataLoader(dataset=val_dataset, batch_size=64, num_workers=int(os.environ.get('UKBB_WORKERS', max(1, min(8, len(os.sched_getaffinity(0)) - 1)))))
+        test_loaders = torch.utils.data.DataLoader(dataset=test_dataset, batch_size=64, num_workers=int(os.environ.get('UKBB_WORKERS', max(1, min(8, len(os.sched_getaffinity(0)) - 1)))))
 
         configs.iter_per_epoch = len(train_loaders)
         configs.total_epoch = configs.Iter_Num // configs.iter_per_epoch + 1
@@ -126,7 +132,7 @@ def training_validation(configs):
         checkpoint_file = SAVE_DIR_Seed + 'checkpoint.pth.tar'
         checkpoint = None
         if os.path.exists(checkpoint_file):
-            checkpoint = torch.load(checkpoint_file)
+            checkpoint = torch.load(checkpoint_file, weights_only=False)
 
 
         # training
@@ -230,7 +236,7 @@ if __name__ == '__main__':
     elif CONFIGs.backbone == 'retfound' and CONFIGs.backbone_update == 'scratch':
         CONFIGs.BatchSize = 64
     elif CONFIGs.backbone == 'retfound' and CONFIGs.backbone_update == 'lora' and CONFIGs.method == 'pcgrad':
-        CONFIGs.BatchSize = 32
+        CONFIGs.BatchSize = 64
     elif CONFIGs.backbone == 'retizero':
         CONFIGs.BatchSize = 64
     else:

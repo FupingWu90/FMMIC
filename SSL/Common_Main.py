@@ -1,7 +1,7 @@
 # -*- coding:utf-8 -*-
 
 import os
-os.environ['HF_HOME'] = "/gpfs3/well/papiez/users/cub991/PJ2022/EPLF/FoundCheckpoints/TIMM"
+# timm downloads the pre-trained weights into $HF_HOME; set this variable before starting to choose the folder
 import sys
 import argparse
 import torch
@@ -42,7 +42,7 @@ Backbon_Dict = {'vgg16':'vgg16.tv_in1k',
                 'eva_clip':  'eva02_base_patch14_224.mim_in22k', #'eva02_base_patch16_clip_224.merged2b_s8b_b131k',
                 'clip_opai':'vit_base_patch16_clip_224.openai_ft_in12k_in1k',
 
-                'clip_opaif':'vit_base_patch16_clip_224.openai',
+                'clip_opaif':'vit_base_patch16_clip_quickgelu_224.openai',  # OpenAI weights were trained with QuickGELU
                 'dino_base':'vit_base_patch16_224.dino',
                 'dino_small':'vit_small_patch16_224.dino',
                 'dino2_small':'vit_small_patch14_dinov2.lvd142m',
@@ -57,7 +57,11 @@ def add_path(path):
         sys.path.insert(0, path)
 
 
-#add_path('/home/wfp/2020-Semi-PU/TPAMI_Rebuttal_R2/REFUGE/CPS/Uniform_Framework/furnace')
+def all_params_mode(update):
+    """True for the strategies in which one optimizer updates all parameters, including the head, at the learning rate
+    --lr with the schedule of linear probing: Naive-SFT ('naive', 'semi_naive'; pre-trained weights) and training from
+    scratch ('scratch', 'semi_scratch'; random initialization)."""
+    return 'naive' in update or 'scratch' in update
 
 def training_validation(configs):
     # pretrain
@@ -95,7 +99,9 @@ def training_validation(configs):
                 out_ch = 1
 
 
-            Model_Main = timm.create_model(Backbon_Dict[configs.backbone], pretrained=True, num_classes=out_ch)
+            # every strategy starts from the pre-trained weights, except 'scratch' / 'semi_scratch' (random initialization)
+            pretrained = 'scratch' not in configs.backbone_update
+            Model_Main = timm.create_model(Backbon_Dict[configs.backbone], pretrained=pretrained, num_classes=out_ch)
 
 
             ## dataloader
@@ -146,7 +152,7 @@ def training_validation(configs):
 
 
     total_metrics = np.zeros((1, 2))
-    for cv in range(3):
+    for cv in configs.random_seeds:
         SAVE_DIR_Seed = SAVE_DIR_Prefix + 'seed{}/'.format(cv)
 
         metric_ndarray = np.load(SAVE_DIR_Seed + 'test_ndarray.npy', allow_pickle=True)
@@ -205,8 +211,13 @@ if __name__ == '__main__':
     parser.add_argument('--lr_decay', type=float, default=0.9)
     parser.add_argument('--lr_decay_iters', type=int, default=200)
 
-    parser.add_argument('--backbone_update', type=str, default='sft') # 'sft', 'lp','sft_lora','semi_sft', 'semi_lp','semi_sft_lora'
+    # labeled data only: 'lp', 'sft', 'naive' (Naive-SFT), 'sft_lora' (LoRA), 'scratch' (random initialization);
+    # with pseudo-labels (PL): 'semi_lp', 'semi_sft', 'semi_naive', 'semi_sft_lora', 'semi_scratch'
+    parser.add_argument('--backbone_update', type=str, default='sft')
     parser.add_argument('--bb_lr', type=float, default=0)
+    # 0 (setting of the paper): under 'sft' / 'semi_sft' the linear head stays at its random initialization;
+    # 1: the head is trained with the learning rate of linear probing (control experiment of Sec. 3.2.2)
+    parser.add_argument('--train_head', type=int, default=0, choices=[0, 1])
 
 
 
@@ -225,7 +236,7 @@ if __name__ == '__main__':
             data_id, train_num_id = divmod(CONFIGs.job_array_id, 5)
             CONFIGs.dataname = Dataset_Name[data_id]
             CONFIGs.train_num_per_cls = train_num_per_cls_List[train_num_id]
-        elif 'scratch' in CONFIGs.backbone_update:
+        elif all_params_mode(CONFIGs.backbone_update):
             data_id, train_num_id = divmod(CONFIGs.job_array_id, 5)
             CONFIGs.dataname = Dataset_Name[data_id]
             CONFIGs.train_num_per_cls = train_num_per_cls_List[train_num_id]
@@ -241,7 +252,7 @@ if __name__ == '__main__':
     if 'semi' in CONFIGs.backbone_update:
         if CONFIGs.backbone == 'dino2_base' and 'sft' in CONFIGs.backbone_update:
             CONFIGs.BatchSize = 16
-        elif CONFIGs.backbone == 'dino2_base' and 'scratch' in CONFIGs.backbone_update:
+        elif CONFIGs.backbone == 'dino2_base' and all_params_mode(CONFIGs.backbone_update):
             CONFIGs.BatchSize = 16
         else:
             CONFIGs.BatchSize = 32
@@ -250,7 +261,7 @@ if __name__ == '__main__':
     else:
         if CONFIGs.backbone == 'dino2_base' and 'sft' in CONFIGs.backbone_update:
             CONFIGs.BatchSize = 32
-        elif CONFIGs.backbone == 'dino2_base' and 'scratch' in CONFIGs.backbone_update:
+        elif CONFIGs.backbone == 'dino2_base' and all_params_mode(CONFIGs.backbone_update):
             CONFIGs.BatchSize = 32
         else:
             CONFIGs.BatchSize = 64

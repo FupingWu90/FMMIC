@@ -1,0 +1,12 @@
+# Python and editor files
+__pycache__/
+*.pyc
+.idea/
+.DS_Store
+
+# outputs of the scripts
+runs/
+results.json
+summary/
+*.pth.tar
+model_param.pkl

@@ -18,7 +18,8 @@ from retizero.Finetuning import Model_Finetuing
 import models_vit
 from util.pos_embed import interpolate_pos_embed
 import timm
-os.environ['HF_HOME'] = "/gpfs3/well/papiez/users/cub991/PJ2022/EPLF/FoundCheckpoints/TIMM"
+CKPT_ROOT = os.environ.get('FMMIC_CKPT', './FoundCheckpoints')      # pre-trained weights, see CAGrad_Main.py
+os.environ.setdefault('HF_HOME', os.path.join(CKPT_ROOT, 'TIMM'))
 import numpy as np
 
 
@@ -38,7 +39,7 @@ Backbon_Dict = {'vgg16':'vgg16.tv_in1k',
                 'eva_clip':  'eva02_base_patch14_224.mim_in22k', #'eva02_base_patch16_clip_224.merged2b_s8b_b131k',
                 'clip_opai':'vit_base_patch16_clip_224.openai_ft_in12k_in1k',
 
-                'clip_opaif':'vit_base_patch16_clip_224.openai',
+                'clip_opaif':'vit_base_patch16_clip_quickgelu_224.openai',  # OpenAI weights were trained with QuickGELU
                 'dino_base':'vit_base_patch16_224.dino',
                 'dino_small':'vit_small_patch16_224.dino',
                 'dino2_small':'vit_small_patch14_dinov2.lvd142m',
@@ -109,8 +110,8 @@ class MT_Net(nn.Module):
             # load RETFound weights
             if configs.backbone_update != 'scratch':
                 checkpoint = torch.load(
-                    '/gpfs3/well/papiez/users/cub991/PJ2022/UKBB_Project/RETFound/RETFound_MAE/RETFound_cfp_weights.pth',
-                    map_location='cpu')
+                    os.path.join(CKPT_ROOT, 'RETFound', 'RETFound_cfp_weights.pth'),
+                    map_location='cpu', weights_only=False)
                 checkpoint_model = checkpoint['model']
                 state_dict = self.backbone.state_dict()
                 for k in ['head.weight', 'head.bias']:
@@ -135,8 +136,8 @@ class MT_Net(nn.Module):
 
 
         elif configs.backbone == 'dinov3':
-            REPO_DIR = '/gpfs3/well/papiez/users/cub991/PJ2022/EPLF/FoundCheckpoints/DINOv3/dinov3'
-            weight_file = '/gpfs3/well/papiez/users/cub991/PJ2022/EPLF/FoundCheckpoints/DINOv3/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth'
+            REPO_DIR = os.path.join(CKPT_ROOT, 'DINOv3', 'dinov3')
+            weight_file = os.path.join(CKPT_ROOT, 'DINOv3', 'dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth')
             if configs.backbone_update == 'scratch':
                 self.backbone = torch.hub.load(REPO_DIR, 'dinov3_vitb16', source='local', pretrained=False)
             else:
@@ -145,7 +146,7 @@ class MT_Net(nn.Module):
             self.backbone.head = Multiple_Classifier(self.backbone.embed_dim,configs.task_id_list) #torch.nn.Linear(self.backbone.embed_dim, out_ch)
 
         elif configs.backbone == 'retizero':
-            weight_path = "/gpfs3/well/papiez/users/cub991/PJ2022/UKBB_Project/RetiZero/pretrained_model/RetiZero.pth"
+            weight_path = os.path.join(CKPT_ROOT, 'RetiZero', 'RetiZero.pth')
             self.backbone = Model_Finetuing(model_name="lora", class_num=1, weight_path=weight_path)
 
             mean, std = np.array([0.485, 0.456, 0.406]), np.array([0.229, 0.224, 0.225])

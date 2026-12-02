@@ -26,7 +26,7 @@ class VisionTransformer(timm.models.vision_transformer.VisionTransformer):
 
             del self.norm  # remove the original norm
 
-    def forward_features(self, x):
+    def forward_features(self, x, **kwargs):  # timm >= 1.0.20 passes attn_mask= and is_causal=, which are not used here
         B = x.shape[0]
         x = self.patch_embed(x)
 

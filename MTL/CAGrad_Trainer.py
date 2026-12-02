@@ -51,7 +51,7 @@ class Trainer(object):
                 ]
             elif config.backbone in ['densenet121']:
                 target_modules = []
-                for name, module in model.named_modules():
+                for name, module in model.backbone.named_modules():  # names relative to model.backbone, where LoRA is injected
                     if isinstance(module, torch.nn.Conv2d) and 'features' in name and 'conv' in name:
                         target_modules.append(name)
 
@@ -99,14 +99,11 @@ class Trainer(object):
                 self.decoder_optimizer = torch.optim.AdamW([{'params': classifier_params}], lr=config.lr,
                                                            weight_decay=1e-2)
         elif config.backbone_update == 'lora':
-            other_params = self.model.get_base_params()
-            # classifier_param_names = set(name for name, _ in self.model.get_classifier().named_parameters())
-            # other_params = [p for name, p in self.model.named_parameters() if name not in classifier_param_names]
-            other_params_ids = set(id(param) for param in other_params)
-
+            # The task heads are selected by name.  (After LoRA injection, get_base_params() returns the LoRA weights
+            # only, so 'every other parameter' would include the whole backbone, which has to stay frozen.)
             classifier_params = []
             for name, param in self.model.named_parameters():
-                if id(param) not in other_params_ids:
+                if ('classifier' in name or 'head' in name) and 'lora' not in name:
                     classifier_params.append(param)
 
             optimizer_grouped_parameters = []
@@ -123,6 +120,18 @@ class Trainer(object):
         else:
             self.optimizer = torch.optim.AdamW([{'params': self.model.parameters()}], lr=config.lr,
                                                weight_decay=1e-2)
+
+        # ---- sanity log: number of parameters held by every optimizer
+        try:
+            _n = lambda opt: sum(p.numel() for g in opt.param_groups for p in g['params'])
+            if hasattr(self, 'decoder_optimizer'):
+                print('[optim] encoder optimizer params: %d | head optimizer params: %d' % (_n(self.encoder_optimizer), _n(self.decoder_optimizer)), flush=True)
+                assert _n(self.decoder_optimizer) > 0, 'the head optimizer holds no parameters'
+            if hasattr(self, 'optimizer'):
+                print('[optim] optimizer params: %d | trainable params: %d' % (_n(self.optimizer), sum(p.numel() for p in self.model.parameters() if p.requires_grad)), flush=True)
+        except AttributeError as _e:
+            print('[optim] sanity log skipped:', _e, flush=True)
+
 
 
         self.start_epoch = 0
@@ -400,9 +409,7 @@ class Trainer(object):
                         os.remove(os.path.join(self.save_dir, 'model_param.pkl'))
                     torch.save(self.model.state_dict(), best_model_file)
 
-            checkpoint_save_file = os.path.join(self.save_dir, 'checkpoint.pth.tar')
-            if os.path.exists(checkpoint_save_file):
-                os.remove(checkpoint_save_file)
+            # the previous checkpoint is kept until the new one has been written (os.replace below)
 
             if self.config.backbone_update in ['ft', ]:
                 torch.save({'epoch': epoch + 1,
@@ -414,7 +421,7 @@ class Trainer(object):
                             'decoder_optimizer': self.decoder_optimizer.state_dict(),
                             # 'scaler_state_dict': self.scaler.state_dict()
                             },
-                           self.save_dir + 'checkpoint.pth.tar')  # 'scaler_state_dict': scaler.state_dict(),  # Save scaler state
+                           self.save_dir + 'checkpoint.pth.tar.tmp'); os.replace(self.save_dir + 'checkpoint.pth.tar.tmp', self.save_dir + 'checkpoint.pth.tar')  # 'scaler_state_dict': scaler.state_dict(),  # Save scaler state
 
 
 
@@ -426,7 +433,7 @@ class Trainer(object):
                             'iter_counter': self.iter_counter,
                             'optimizer': self.optimizer.state_dict(),
                             # 'scaler_state_dict': self.scaler.state_dict()
-                            }, self.save_dir + 'checkpoint.pth.tar')
+                            }, self.save_dir + 'checkpoint.pth.tar.tmp'); os.replace(self.save_dir + 'checkpoint.pth.tar.tmp', self.save_dir + 'checkpoint.pth.tar')
 
 
 
@@ -457,7 +464,7 @@ class Trainer(object):
 
                 loss_np = np.array(loss_list[task_name])
                 cumsum_main = np.cumsum(loss_np)
-                main_avg = cumsum_main / (np.arange(1, len(loss_list) + 1))
+                main_avg = cumsum_main / (np.arange(1, len(loss_np) + 1))  # running mean over the iterations of this task
 
                 plt.plot(main_avg, label=r'$\mathcal{L}_{'+task_name+'}$')
 

@@ -51,7 +51,8 @@ MedMNIST_INFO = {'OrganAMNIST':11,'OrganCMNIST':11,'OrganSMNIST':11,'PathMNIST':
 class MedMNIST_Labels(Dataset):
     def __init__(self,dataset_name,train,img_size=224,img_resize=224,download=False,resize=False,sample_num_per_cls=10000,semi = None,seed=None,mean = None, std=None):
 
-        root_path = '/gpfs3/well/papiez/users/cub991/Datasets/OrganCMNIST'
+        # folder with the MedMNIST files (<name>_224.npz); the medmnist package downloads them if they are missing
+        root_path = os.environ.get('FMMIC_MEDMNIST', os.path.join(os.path.expanduser('~'), 'Datasets', 'MedMNIST'))
 
         if resize:
             self.pre_process = transforms.Compose(
@@ -209,7 +210,7 @@ class MedMNIST_Labels(Dataset):
                     resize_img_u = resize_img_u.convert("RGB")
                     resize_img_tensor_u = self.pre_process(resize_img_u)
 
-                return resize_img_tensor,label,resize_img_tensor_u
+                return resize_img_tensor,label,resize_img_tensor_u,label_u
 
             else:
                 data, label = self.imgs_l[index], self.targets_l[index].astype(int)  # data shape: w*h*3

@@ -1,0 +1,25 @@
+# Versions with which the supervised benchmark (SFT/) was run; newer versions of timm and PyTorch also work
+# (the code of MTL/ was run with timm 1.0.31 and PyTorch 2.6 or later).
+torch==2.5.1
+torchvision==0.20.1
+timm==1.0.11
+peft==0.13.2
+numpy
+scipy
+scikit-learn
+pandas
+h5py
+huggingface_hub
+matplotlib
+pillow
+# SSL/ and MTL/ only
+medmnist
+seaborn
+scikit-image
+tensorboard
+# MTL/ only (openpyxl: tables read by DataPrepare.py; the others are imported by the RetiZero code in MTL/retizero,
+# see also MTL/retizero/requirements.txt)
+openpyxl
+transformers
+tqdm
+imgaug

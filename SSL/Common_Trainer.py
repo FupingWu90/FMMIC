@@ -22,8 +22,13 @@ class Trainer(object):
             # LoRA configuration
             target_modules = None
             if config.backbone in ['dino2_base']:
+                # query-key-value and output projections of the attention ("qkv", "proj"), the two MLP layers ("fc1", "fc2")
+                # of every transformer block, and the patch embedding (its projection is also named "proj")
                 target_modules = [
-                    "qkv",  # Transformer blocks in the encoder part
+                    "proj",
+                    "qkv",
+                    "fc1",
+                    "fc2"
                 ]
             elif config.backbone in ['densenet121']:
                 target_modules = []
@@ -67,9 +72,12 @@ class Trainer(object):
 
             else:
 
-                classifier_params = self.model.get_classifier().parameters()
-
-                classifier_param_ids = set(id(param) for param in classifier_params)
+                # Setting of the paper (Sec. 3.2.2): under 'sft' / 'semi_sft' only the encoder is updated and the linear
+                # head stays at its random initialization.  --train_head 1 trains the head with the learning rate and
+                # schedule of linear probing (control experiment).
+                head_params = list(self.model.get_classifier().parameters())
+                classifier_param_ids = set(id(param) for param in head_params)
+                classifier_params = head_params if getattr(config, 'train_head', 0) else []
 
                 other_params = []
                 for name, param in self.model.named_parameters():
@@ -95,7 +103,8 @@ class Trainer(object):
                                                                weight_decay=1e-2)
                     # print(model.get_nonbackbon_params())
 
-        elif 'scratch' in config.backbone_update:
+        elif 'scratch' in config.backbone_update or 'naive' in config.backbone_update:
+            # Naive-SFT ('naive', 'semi_naive') and training from scratch: one optimizer for all parameters
             self.optimizer = torch.optim.AdamW([{'params': self.model.parameters()}], lr=config.lr,
                                                weight_decay=1e-2)
         else:
@@ -157,6 +166,9 @@ class Trainer(object):
         self.writer = tensorboard.SummaryWriter(os.path.join(save_dir, 'tensorboard_writer'))
         self.wrt_step = 0
         self.threshold = 0.9
+        # coverage and precision of the pseudo-labels, counted from iteration 2,000 onwards (when the weight of the
+        # pseudo-label loss has reached its final value); the counts do not affect training
+        self.pl_stats = {'n_unlabeled': 0, 'n_accepted': 0, 'n_correct': 0}
 
         if self.config.dataname == 'ChestMNIST':
             self.main_type = "multi-label-binary-class"
@@ -219,7 +231,7 @@ class Trainer(object):
                     main_task_lr = self.optimizer.param_groups[0]['lr']
 
                 if 'semi' in self.config.backbone_update:
-                    img_l, label_l,img_u = next(dataloader)
+                    img_l, label_l,img_u, label_u = next(dataloader)  # label_u (true label of img_u) is used for statistics only
                     img_l = img_l.cuda()
                     img_u = img_u.cuda()
                 else:
@@ -266,6 +278,12 @@ class Trainer(object):
                         # Apply thresholding
 
                         filtered_pseudo_labels, filtered_unlabeled_data =  pseudo_labels[mask], img_u[mask]
+
+                        if self.iter_counter >= 2000:
+                            true_u = label_u.to(pseudo_labels.device).reshape(pseudo_labels.shape).long()
+                            self.pl_stats['n_unlabeled'] += int(mask.numel())
+                            self.pl_stats['n_accepted'] += int(mask.sum())
+                            self.pl_stats['n_correct'] += int(((pseudo_labels.long() == true_u) & mask).sum())
 
                     self.model.train()
                     if len(filtered_unlabeled_data) > 0:
@@ -379,6 +397,15 @@ class Trainer(object):
 
 
         self.logger.info(f'\n-------------------------End Testing -------------------------- ')
+
+        if 'semi' in self.config.backbone_update:
+            import json
+            s = dict(self.pl_stats)
+            s['coverage'] = s['n_accepted'] / s['n_unlabeled'] if s['n_unlabeled'] else None    # accepted / unlabeled images drawn
+            s['precision'] = s['n_correct'] / s['n_accepted'] if s['n_accepted'] else None      # correct / accepted pseudo-labels
+            s['threshold'], s['counted_from_iteration'] = self.threshold, 2000
+            with open(os.path.join(self.save_dir, 'pseudo_label_stats.json'), 'w') as f:
+                json.dump(s, f, indent=1)
 
         torch.save({'best_iter': self.best_iter,
                     'best_metric': self.best_metric,
