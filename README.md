@@ -72,7 +72,15 @@ python CAGrad_Main.py --task_id_list 0 4 5 6 7 8 --method cagrad --backbone dino
 
 ## Citation
 
-If you use this code, please cite the paper ([arXiv:2501.14685](https://arxiv.org/abs/2501.14685)).
+If you use this code, please cite the paper ([arXiv:2612.25528](https://arxiv.org/abs/2612.25528)) and ([arXiv:2501.14685](https://arxiv.org/abs/2501.14685)):
+
+```bash
+Fuping Wu, Xi Jia, Rima Mustafa, Mateusz C. Florkow, Tobias H. Dovmark, Jiahua Li, David Preiss, Katherine R. Bull, Jemma C. Hopewell, Joanna M. M. Howson, Thomas E. Nichols, Bartlomiej W. Papiez, 2026. Benchmarking the Transferability of Vision Foundation Models to Medical Image Classification. arXiv preprint arXiv:2612.25528.
+```
+and
+```bash
+Wu, F. and Papiez, B.W., 2025. Rethinking foundation models for medical image classification through a benchmark study on medmnist. arXiv preprint arXiv:2501.14685.
+```
 
 ## Acknowledgement
 
