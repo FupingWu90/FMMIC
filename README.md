@@ -1,7 +1,7 @@
 # FMMIC
 
 Code for the paper **"Benchmarking the Transferability of Vision Foundation Models to Medical Image Classification"**
-(an earlier version is available as [arXiv:2501.14685](https://arxiv.org/abs/2501.14685)).
+(see paper: [arXiv:2612.25528](https://arxiv.org/abs/2612.25528); an earlier version is available as [arXiv:2501.14685](https://arxiv.org/abs/2501.14685)).
 
 The study evaluates vision foundation models (VFMs) that were pre-trained on non-medical images for medical image
 classification under three learning paradigms. Each paradigm has its own folder with its own README.
